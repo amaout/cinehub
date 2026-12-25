@@ -1,0 +1,269 @@
+/* CinéHub pour TV LG webOS 2 et plus. ES5 uniquement : le moteur de 2015 ne connaît rien de plus récent. */
+(function () {
+  "use strict";
+  var URL_CAT = "https://amaout.github.io/cinehub/catalogue.json";
+  var HAUT = 340, LARG = 172, PAR_LIGNE = 7;
+  // Identifiants LG connus. Les autres services s'ouvrent depuis l'accueil de la TV.
+  var APPLIS = { "Netflix": "netflix", "Prime Video": "amazon", "Disney+": "com.disney.disneyplus-prod", "Apple TV": "com.apple.appletv" };
+  var ACCENTS = { "à": "a", "â": "a", "ä": "a", "á": "a", "ç": "c", "é": "e", "è": "e", "ê": "e", "ë": "e", "î": "i", "ï": "i", "í": "i", "ô": "o", "ö": "o", "ó": "o", "ù": "u", "û": "u", "ü": "u", "ú": "u", "ñ": "n", "œ": "oe" };
+
+  function $(id) { return document.getElementById(id); }
+  function lire(c) { try { return JSON.parse(localStorage.getItem(c)) || []; } catch (e) { return []; } }
+  function ecrire(c, v) { try { localStorage.setItem(c, JSON.stringify(v)); } catch (e) { /* stockage plein ou refusé */ } }
+  function norm(s) { return s.toLowerCase().replace(/[^\x00-\x7f]/g, function (c) { return ACCENTS[c] || c; }); }
+  function el(cls, txt) { var d = document.createElement("div"); d.className = cls; if (txt) { d.appendChild(document.createTextNode(txt)); } return d; }
+  function borne(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function deplacer(n, x, y) { var t = "translate(" + x + "px," + y + "px)"; n.style.webkitTransform = t; n.style.transform = t; }
+
+  var T = {}, P = {}, tous = [], masques = lire("masques"), liste = lire("liste");
+  var filtre = "Accueil", zone = "menu", iMenu = 0, lignes = [], l = 0, cols = [], cartes = {};
+  var boutons = [], iB = 0, surLigne = null, minuterie, attente;
+
+  function offres(t) { return t.o.filter(function (o) { return masques.indexOf(o.s) < 0; }); }
+  function visible(c) { return T[c] && offres(T[c]).length > 0; }
+
+  function affiche(t) {
+    var h = 0, i, d = el("a"), s = document.createElement("span"), img;
+    for (i = 0; i < t.t.length; i++) { h = (h * 31 + t.t.charCodeAt(i)) % 360; }
+    d.style.background = "hsl(" + h + ",32%,27%)";
+    s.appendChild(document.createTextNode(t.t)); d.appendChild(s);
+    if (t.p) {
+      img = document.createElement("img");
+      img.onerror = function () {
+        // Certificats de 2015 : second essai sans chiffrement, puis titre seul
+        if (img.src.indexOf("https") === 0) { img.src = "http://image.tmdb.org/t/p/w185" + t.p; } else { img.style.display = "none"; }
+      };
+      img.src = "https://image.tmdb.org/t/p/w185" + t.p;
+      d.appendChild(img);
+    }
+    return d;
+  }
+
+  /* ---- Menu ---- */
+  function entrees() {
+    return ["Accueil", "Films", "Séries", "Gratuit", "Ma liste"].concat(tous.filter(function (s) { return masques.indexOf(s) < 0; }), ["Choisir mes services"]);
+  }
+  function menu() {
+    var m = $("menu"); m.innerHTML = "";
+    entrees().forEach(function (f, i) {
+      var b = el("b" + (f === filtre ? " on" : ""), f);
+      b.onclick = function () { zone = "menu"; iMenu = i; valider(); };
+      m.appendChild(b);
+    });
+    iMenu = borne(iMenu, 0, m.children.length - 1);
+  }
+
+  /* ---- Lignes de titres : seules celles proches de l'écran existent dans la page ---- */
+  function calculer() {
+    var q = norm($("q").value.replace(/^\s+|\s+$/g, "")), cles, i;
+    lignes = [];
+    if (!q && filtre === "Accueil") {
+      tous.forEach(function (s) {
+        var c = masques.indexOf(s) < 0 ? (P[s] || []).filter(visible) : [];
+        if (c.length) { lignes.push({ t: s, c: c }); }
+      });
+    } else {
+      cles = (!q && filtre === "Ma liste" ? liste : Object.keys(T)).filter(visible).filter(function (c) {
+        var t = T[c];
+        if (q) { return norm(t.t).indexOf(q) >= 0; }
+        if (filtre === "Films") { return t.k === "film"; }
+        if (filtre === "Séries") { return t.k !== "film"; }
+        if (filtre === "Gratuit") { return offres(t).some(function (o) { return o.g; }); }
+        if (filtre === "Ma liste") { return true; }
+        return t.o.some(function (o) { return o.s === filtre; });
+      });
+      for (i = 0; i < cles.length; i += PAR_LIGNE) {
+        lignes.push({ t: i ? "" : (q ? cles.length + (cles.length > 1 ? " résultats" : " résultat") : filtre), c: cles.slice(i, i + PAR_LIGNE) });
+      }
+    }
+    l = 0; cols = lignes.map(function () { return 0; }); cartes = {};
+    $("corps").innerHTML = "";
+    if (!lignes.length) {
+      $("corps").appendChild(el("abs vide", q ? "Ce titre n'est pas encore dans le catalogue, qui s'enrichit chaque jour." :
+        filtre === "Ma liste" ? "Ta liste est vide. Ouvre un titre puis choisis « Ajouter à ma liste »." : "Aucun titre pour le moment."));
+      if (zone === "titres") { zone = "menu"; }
+    }
+  }
+  function creerCarte(i, j) {
+    var c = lignes[i].c[j], t = T[c], d = el("abs c");
+    d.style.top = (i * HAUT + 44) + "px"; d.style.left = (48 + j * LARG) + "px";
+    d.appendChild(affiche(t)); d.appendChild(el("n", t.t));
+    d.appendChild(el("s", offres(t).map(function (o) { return o.s; }).join(", ")));
+    d.onclick = function () { zone = "titres"; l = i; cols[i] = j; dessiner(); fiche(c); };
+    return d;
+  }
+  function dessiner() {
+    var garde = {}, i, j, k, dec, g, m = $("menu"), f, x;
+    for (i = Math.max(0, l - 1); i <= Math.min(lignes.length - 1, l + 2); i++) {
+      dec = Math.max(0, cols[i] - 5);
+      k = "r" + i; garde[k] = 1;
+      if (!cartes[k]) {
+        g = el("abs"); g.style.cssText = "left:0;top:0"; cartes[k] = g; $("corps").appendChild(g);
+        if (lignes[i].t) { x = el("abs rt", lignes[i].t); x.style.top = (i * HAUT + 4) + "px"; cartes["t" + i] = x; $("corps").appendChild(x); }
+      }
+      garde["t" + i] = 1;
+      deplacer(cartes[k], -dec * LARG, 0);
+      for (j = Math.max(0, dec - 1); j < Math.min(lignes[i].c.length, dec + 9); j++) {
+        k = i + ":" + j; garde[k] = 1;
+        if (!cartes[k]) { cartes[k] = creerCarte(i, j); cartes["r" + i].appendChild(cartes[k]); }
+      }
+    }
+    for (k in cartes) { if (!garde[k]) { if (cartes[k].parentNode) { cartes[k].parentNode.removeChild(cartes[k]); } delete cartes[k]; } }
+    deplacer($("corps"), 0, -l * HAUT);
+    f = document.querySelectorAll(".f");
+    for (i = 0; i < f.length; i++) { f[i].className = f[i].className.replace(/ ?\bf\b/, ""); }
+    if (zone === "q") { $("q").className += " f"; }
+    if (zone === "menu" && m.children[iMenu]) { m.children[iMenu].className += " f"; }
+    if (zone === "titres" && cartes[l + ":" + cols[l]]) { cartes[l + ":" + cols[l]].firstChild.className += " f"; }
+    if (zone === "boite" && boutons[iB]) { boutons[iB].className += " f"; }
+    if (m.children[iMenu]) { deplacer(m, -borne(m.children[iMenu].offsetLeft - 500, 0, Math.max(0, m.offsetWidth - 1184)), 0); }
+  }
+
+  /* ---- Fenêtre : fiche d'un titre ou choix des services ---- */
+  function bouton(txt, cls, parent, action) {
+    var b = el("b" + (cls ? " " + cls : ""), txt), i = boutons.length;
+    b.onclick = function () { iB = i; action(b); dessiner(); };
+    boutons.push(b); parent.appendChild(b); return b;
+  }
+  function ouvrirBoite() { boutons = []; iB = 0; surLigne = zone; zone = "boite"; $("boite").innerHTML = ""; $("voile").style.display = "block"; }
+  function fermerBoite() {
+    $("voile").style.display = "none"; zone = surLigne;
+    if (filtre === "Ma liste" && zone === "titres") { calculer(); }
+    dessiner();
+  }
+  function fiche(c) {
+    var t = T[c], x = el(""), p, r, act = el("");
+    ouvrirBoite(); x.id = "txt";
+    p = document.createElement("h2"); p.appendChild(document.createTextNode(t.t)); x.appendChild(p);
+    p = document.createElement("p"); p.className = "s";
+    p.appendChild(document.createTextNode([t.k === "film" ? "Film" : "Série", t.a, t.n ? t.n + " / 100" : 0].concat(t.g || []).filter(Boolean).join(" · "))); x.appendChild(p);
+    r = document.createElement("p"); r.id = "res"; r.appendChild(document.createTextNode(t.d || "Pas de résumé disponible.")); x.appendChild(r);
+    offres(t).slice(0, 5).forEach(function (o) { bouton((APPLIS[o.s] ? "Regarder sur " : "Disponible sur ") + o.s, "d", act, function () { regarder(o, t); }); });
+    function nom() { return liste.indexOf(c) < 0 ? "Ajouter à ma liste" : "Retirer de ma liste"; }
+    bouton(nom(), "", act, function (b) {
+      var i = liste.indexOf(c); if (i < 0) { liste.unshift(c); } else { liste.splice(i, 1); }
+      ecrire("liste", liste); b.firstChild.nodeValue = nom();
+    });
+    bouton("Fermer", "", act, fermerBoite);
+    x.appendChild(act); $("boite").appendChild(affiche(t)); $("boite").appendChild(x); dessiner();
+  }
+  function services() {
+    ouvrirBoite();
+    var h = document.createElement("h2"); h.appendChild(document.createTextNode("Mes services")); h.style.margin = "0 0 20px"; $("boite").appendChild(h);
+    tous.forEach(function (s) {
+      bouton(s, masques.indexOf(s) < 0 ? "on" : "", $("boite"), function (b) {
+        var i = masques.indexOf(s); if (i < 0) { masques.push(s); } else { masques.splice(i, 1); }
+        ecrire("masques", masques); b.className = "b" + (i < 0 ? "" : " on");
+      });
+    });
+    bouton("Fermer", "", $("boite"), function () {
+      fermerBoite(); filtre = "Accueil"; zone = "menu"; iMenu = 0; menu(); calculer();
+    });
+    dessiner();
+  }
+  function message(t) {
+    var m = $("msg"); m.innerHTML = ""; m.appendChild(document.createTextNode(t)); m.style.display = "block";
+    clearTimeout(minuterie); minuterie = setTimeout(function () { m.style.display = "none"; }, 6000);
+  }
+
+  /* ---- Lancement de l'appli du service ---- */
+  function regarder(o, t) {
+    var id = APPLIS[o.s], Pont = window.WebOSServiceBridge || window.PalmServiceBridge, n, param = { id: id };
+    if (!id || !Pont) { message("Ouvre " + o.s + " depuis l'accueil de la TV, puis cherche « " + t.t + " »."); return; }
+    n = id === "netflix" && /title\/(\d+)/.exec(o.u);
+    if (n) { param.params = { contentTarget: "m=" + encodeURIComponent("http://api.netflix.com/catalog/titles/movies/" + n[1]) + "&source_type=4" }; }
+    function appeler(prefixe, suite) {
+      var pont = new Pont();
+      regarder.pont = pont; // évite que le pont soit supprimé avant la réponse
+      pont.onservicecallback = function (rep) {
+        var r; try { r = JSON.parse(rep); } catch (e) { r = {}; }
+        if (r.returnValue === false || r.errorCode) { suite(); }
+      };
+      pont.call(prefixe + "://com.webos.applicationManager/launch", JSON.stringify(param));
+    }
+    appeler("luna", function () {
+      appeler("palm", function () { message(o.s + " n'a pas pu s'ouvrir : l'appli n'est pas installée ou n'existe pas pour cette TV."); });
+    });
+  }
+
+  /* ---- Télécommande ---- */
+  function valider() {
+    if (zone === "q") { $("q").focus(); return; }
+    if (zone === "boite") { boutons[iB].onclick(); return; }
+    if (zone === "titres") { fiche(lignes[l].c[cols[l]]); return; }
+    var f = entrees()[iMenu];
+    if (f === "Choisir mes services") { services(); return; }
+    filtre = f; $("q").value = ""; menu(); calculer(); dessiner();
+  }
+  function voisin(sens) { // bouton le plus proche sur la rangée du dessus ou du dessous
+    var a = boutons[iB], y = a.offsetTop, x = a.offsetLeft + a.offsetWidth / 2, best = -1, score = 1e9;
+    boutons.forEach(function (b, i) {
+      var dy = (b.offsetTop - y) * sens, v;
+      if (dy > 5) { v = dy * 10 + Math.abs(b.offsetLeft + b.offsetWidth / 2 - x); if (v < score) { score = v; best = i; } }
+    });
+    return best < 0 ? iB : best;
+  }
+  function bouger(dx, dy) {
+    if (zone === "boite") { iB = dy ? voisin(dy) : borne(iB + dx, 0, boutons.length - 1); }
+    else if (zone === "q") { if (dy > 0) { zone = "menu"; } }
+    else if (zone === "menu") {
+      if (dx) { iMenu = borne(iMenu + dx, 0, $("menu").children.length - 1); }
+      else if (dy < 0) { zone = "q"; }
+      else if (lignes.length) { zone = "titres"; }
+    } else if (dx) { cols[l] = borne(cols[l] + dx, 0, lignes[l].c.length - 1); }
+    else if (dy < 0 && l === 0) { zone = "menu"; }
+    else {
+      var avant = cols[l]; l = borne(l + dy, 0, lignes.length - 1);
+      if (filtre !== "Accueil" || $("q").value) { cols[l] = borne(avant, 0, lignes[l].c.length - 1); }
+    }
+    dessiner();
+  }
+  function retour() {
+    if (zone === "boite") { boutons[boutons.length - 1].onclick(); return; }
+    if ($("q").value || filtre !== "Accueil" || zone === "titres") {
+      if (filtre !== "Accueil" || $("q").value) { filtre = "Accueil"; $("q").value = ""; menu(); calculer(); }
+      l = 0; iMenu = 0; zone = "menu"; dessiner(); return;
+    }
+    if (window.PalmSystem && window.PalmSystem.platformBack) { window.PalmSystem.platformBack(); } else { window.close(); }
+  }
+  document.addEventListener("keydown", function (e) {
+    var k = e.keyCode, saisie = document.activeElement === $("q");
+    if (saisie && (k === 37 || k === 39 || k === 8)) { return; }
+    if (saisie && (k === 13 || k === 38 || k === 40 || k === 461 || k === 27)) {
+      e.preventDefault(); $("q").blur(); zone = lignes.length && k !== 38 ? "titres" : "menu"; dessiner(); return;
+    }
+    if (k === 37) { bouger(-1, 0); } else if (k === 39) { bouger(1, 0); }
+    else if (k === 38) { bouger(0, -1); } else if (k === 40) { bouger(0, 1); }
+    else if (k === 13) { valider(); } else if (k === 461 || k === 27) { retour(); }
+    else { return; }
+    e.preventDefault();
+  }, false);
+  $("q").addEventListener("focus", function () { zone = "q"; dessiner(); }, false);
+  $("q").addEventListener("input", function () {
+    clearTimeout(attente); attente = setTimeout(function () { calculer(); dessiner(); }, 300);
+  }, false);
+  var derniere = 0;
+  function molette(e) {
+    var d = e.deltaY || -e.wheelDelta, maintenant = Date.now();
+    if (zone === "boite" || !lignes.length || maintenant - derniere < 200) { return; }
+    derniere = maintenant; zone = "titres"; l = borne(l + (d > 0 ? 1 : -1), 0, lignes.length - 1); dessiner();
+  }
+  document.addEventListener("onwheel" in document ? "wheel" : "mousewheel", molette, false);
+
+  /* ---- Données : copie embarquée tout de suite, puis catalogue du jour ---- */
+  function charger(j) {
+    T = j.titres; P = j.populaires; tous = Object.keys(P); menu(); calculer(); dessiner();
+  }
+  if (window.CATALOGUE) { charger(window.CATALOGUE); }
+  var x = new XMLHttpRequest();
+  x.open("GET", URL_CAT, true);
+  x.onload = function () {
+    var j; if (x.status !== 200) { return; }
+    try { j = JSON.parse(x.responseText); } catch (e) { return; }
+    if (!window.CATALOGUE || j.maj !== window.CATALOGUE.maj) {
+      // Ne pas bousculer l'écran si la personne navigue déjà
+      if (zone === "menu" && filtre === "Accueil" && !$("q").value) { charger(j); } else { T = j.titres; P = j.populaires; calculer(); if (zone === "boite") { surLigne = "menu"; } else if (zone === "titres" && !lignes.length) { zone = "menu"; } dessiner(); }
+    }
+  };
+  x.send();
+}());

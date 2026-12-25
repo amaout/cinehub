@@ -1,0 +1,14 @@
+{
+  "id": "fr.amaout.cinehub.lg",
+  "version": "1.0.0",
+  "vendor": "amaout",
+  "type": "web",
+  "main": "index.html",
+  "title": "CinéHub",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#0e1a1c",
+  "bgColor": "#0e1a1c",
+  "resolution": "1280x720",
+  "disableBackHistoryAPI": true
+}

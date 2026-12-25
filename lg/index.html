@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>CinéHub</title>
+<style>
+*{-webkit-box-sizing:border-box;box-sizing:border-box}
+html,body{margin:0;width:1280px;height:720px;overflow:hidden;background:#0e1a1c;color:#f1efe6;font-family:"LG Smart UI",Arial,sans-serif;font-size:20px}
+.abs{position:absolute}
+#logo{left:48px;top:22px;font-size:34px;font-weight:bold}#logo b{color:#f4b942}
+#q{left:220px;top:20px;width:1012px;height:48px;padding:0 16px;font-size:20px;color:#f1efe6;background:#182a2d;border:2px solid #2c4347;border-radius:8px;outline:0}
+#fmenu{left:0;top:80px;width:1280px;height:64px;overflow:hidden}
+#menu{left:48px;top:8px;white-space:nowrap}
+.b{display:inline-block;height:48px;line-height:44px;padding:0 18px;margin-right:12px;border:2px solid #2c4347;border-radius:8px;cursor:pointer;white-space:nowrap}
+.b.on{background:#f4b942;border-color:#f4b942;color:#231a05;font-weight:bold}
+#vue{left:0;top:148px;width:1280px;height:572px;overflow:hidden}
+#corps{left:0;top:0;width:1280px}
+.rt{left:48px;font-size:24px;font-weight:bold}
+.c{width:150px;height:286px;cursor:pointer}
+.a{position:relative;width:150px;height:225px;border-radius:8px;overflow:hidden;font-size:20px;font-weight:bold}
+.a span{position:absolute;left:10px;right:10px;bottom:10px;word-wrap:break-word}
+.a img{position:absolute;left:0;top:0;width:100%;height:100%}
+.n,.s{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.n{margin-top:8px;font-size:17px;font-weight:bold}.s{font-size:15px;color:#a5b8b8}
+.f{outline:4px solid #f4b942;outline-offset:4px}
+#q.f{border-color:#f4b942;outline-offset:0}
+#voile{left:0;top:0;width:1280px;height:720px;background:rgba(4,10,11,.85);display:none}
+#boite{left:140px;top:90px;width:1000px;height:540px;padding:32px;background:#182a2d;border:2px solid #2c4347;border-radius:12px;overflow:hidden}
+#boite .a{position:absolute;left:32px;top:32px;width:280px;height:420px;font-size:28px}
+#txt{position:absolute;left:344px;top:26px;width:620px}
+#txt h2{margin:0;font-size:32px}#txt p{margin:12px 0;line-height:1.4}
+#res{max-height:168px;overflow:hidden}
+#boite .b{margin:0 12px 14px 0}
+.d{background:#f4b942;border-color:#f4b942;color:#231a05;font-weight:bold}
+#msg{left:240px;top:640px;width:800px;padding:14px 20px;background:#f1efe6;color:#0e1a1c;border-radius:8px;text-align:center;display:none}
+.vide{left:48px;top:24px;color:#a5b8b8;font-size:22px}
+</style>
+</head>
+<body>
+<div id="logo" class="abs">Ciné<b>Hub</b></div>
+<input id="q" class="abs" type="text" placeholder="Rechercher un film ou une série">
+<div id="fmenu" class="abs"><div id="menu" class="abs"></div></div>
+<div id="vue" class="abs"><div id="corps" class="abs"><div class="abs vide">Chargement du catalogue…</div></div></div>
+<div id="voile" class="abs"><div id="boite" class="abs"></div></div>
+<div id="msg" class="abs"></div>
+<script src="catalogue.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

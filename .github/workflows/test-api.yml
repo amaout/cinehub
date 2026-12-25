@@ -1,0 +1,70 @@
+name: Test catalogues France
+
+on: workflow_dispatch
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Interroger l'API pour les 5 services
+        env:
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+        run: |
+          cat > test.py <<'PY'
+          import json, os, sys, urllib.error, urllib.parse, urllib.request
+
+          HOST = "streaming-availability.p.rapidapi.com"
+          KEY = os.environ.get("RAPIDAPI_KEY", "").strip()
+          VOULUS = {"Netflix": "netflix", "Prime Video": "prime", "Disney+": "disney",
+                    "Canal+": "canal", "Apple TV": "apple"}
+
+          def get(path, **params):
+              url = f"https://{HOST}{path}?{urllib.parse.urlencode(params)}"
+              req = urllib.request.Request(url, headers={
+                  "X-RapidAPI-Key": KEY, "X-RapidAPI-Host": HOST,
+                  "User-Agent": "test-catalogues"})
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return json.load(r)
+
+          if not KEY:
+              sys.exit("Secret RAPIDAPI_KEY absent : Settings > Secrets and variables > Actions")
+          try:
+              services = get("/countries/fr")["services"]
+          except urllib.error.HTTPError as e:
+              sys.exit(f"API refusée (HTTP {e.code}) : vérifie la clé et l'abonnement gratuit")
+
+          lignes = ["## Catalogues en France", "",
+                    "| Service | Présent | Exemple | Lien direct |", "|---|---|---|---|"]
+          for nom, mot in VOULUS.items():
+              s = next((x for x in services if mot in (x["id"] + " " + x["name"]).lower()), None)
+              if not s:
+                  lignes.append(f"| {nom} | ❌ | | |")
+                  continue
+              catalogue = s["id"]
+              if s.get("streamingOptionTypes", {}).get("subscription"):
+                  catalogue += ".subscription"
+              try:
+                  shows = get("/shows/search/filters", country="fr", catalogs=catalogue,
+                              order_by="popularity_1week", output_language="fr").get("shows", [])
+              except urllib.error.HTTPError as e:
+                  lignes.append(f"| {nom} | ✅ | erreur HTTP {e.code} | |")
+                  continue
+              titre, lien = "aucun titre", ""
+              for show in shows:
+                  o = next((o for o in show.get("streamingOptions", {}).get("fr", [])
+                            if o["service"]["id"] == s["id"] and o.get("link")), None)
+                  if o:
+                      titre, lien = show["title"].replace("|", "/"), f"[ouvrir]({o['link']})"
+                      break
+              lignes.append(f"| {nom} | ✅ | {titre} | {lien or '❌'} |")
+
+          lignes += ["", "Services connus en France : " + ", ".join(x["name"] for x in services)]
+          texte = "\n".join(lignes)
+          print(texte)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write(texte + "\n")
+          PY
+          python3 test.py

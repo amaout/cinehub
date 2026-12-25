@@ -10,6 +10,14 @@ android {
         versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger())
         versionName "1.0"
     }
+    flavorDimensions = ["appareil"]
+    productFlavors {
+        telephone { dimension "appareil" }
+        tv {
+            dimension "appareil"
+            applicationIdSuffix ".tv"
+        }
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

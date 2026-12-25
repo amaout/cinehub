@@ -9,7 +9,9 @@ on:
 permissions:
   contents: read
 
-concurrency: android
+concurrency:
+  group: android
+  cancel-in-progress: true
 
 jobs:
   construire:
@@ -25,11 +27,13 @@ jobs:
         with:
           gradle-version: 8.11.1
       - run: gradle -p android assembleDebug --no-daemon
-      - run: cp android/app/build/outputs/apk/debug/app-debug.apk cinehub.apk
+      - run: |
+          cp android/app/build/outputs/apk/telephone/debug/app-telephone-debug.apk cinehub-telephone.apk
+          cp android/app/build/outputs/apk/tv/debug/app-tv-debug.apk cinehub-tv.apk
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: cinehub.apk
+          path: cinehub-*.apk
 
   essayer:
     needs: construire
@@ -58,7 +62,7 @@ jobs:
           arch: ${{ matrix.arch }}
           profile: ${{ matrix.profil }}
           disable-animations: true
-          script: bash android/essai.sh
+          script: bash android/essai.sh ${{ matrix.appareil }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -77,4 +81,4 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           N: ${{ github.run_number }}
-        run: gh release create "v1.$N" cinehub.apk -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CinéHub Android 1.$N" --notes "Même fichier pour le téléphone et la TV."
+        run: gh release create "v1.$N" cinehub-telephone.apk cinehub-tv.apk -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CinéHub Android 1.$N" --notes "cinehub-telephone.apk pour le téléphone, cinehub-tv.apk pour la TV."

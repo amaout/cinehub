@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0e1a1c">
+<title>CinéHub</title>
+<style>
+:root{--fond:#0e1a1c;--carte:#182a2d;--trait:#2c4347;--texte:#f1efe6;--doux:#a5b8b8;--or:#f4b942;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fond);color:var(--texte);font:16px/1.5 "Segoe UI",Roboto,system-ui,sans-serif}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--or);outline-offset:3px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:20px 4vw 12px}
+h1{font-size:26px;margin:0;letter-spacing:-.02em}h1 b{color:var(--or)}
+#q{flex:1 1 260px;min-width:0;height:48px;padding:0 16px;border-radius:8px;border:1px solid var(--trait);background:var(--carte)}
+#q::placeholder{color:var(--doux)}
+nav{display:flex;gap:8px;overflow-x:auto;padding:8px 4vw 16px;scrollbar-width:none}
+nav button{flex:none;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--trait);background:none;white-space:nowrap}
+nav button[aria-pressed=true]{background:var(--or);border-color:var(--or);color:#231a05;font-weight:600}
+main{padding-bottom:48px}
+h2{font-size:20px;margin:20px 4vw 4px}
+.rang{display:flex;gap:14px;overflow-x:auto;padding:8px 4vw 12px;scrollbar-width:thin;scrollbar-color:var(--trait) transparent}
+.grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:20px 14px;padding:8px 4vw}
+.titre{flex:0 0 150px;min-width:0;padding:0;border:0;background:none;text-align:left}
+.aff{position:relative;display:flex;align-items:flex-end;aspect-ratio:2/3;border-radius:8px;overflow:hidden;padding:12px;font-size:19px;line-height:1.15;font-weight:700;overflow-wrap:anywhere}
+.aff img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.titre:hover .aff{box-shadow:0 0 0 3px var(--or)}
+.nom{display:block;margin-top:8px;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sous{display:block;font-size:13px;color:var(--doux);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vide{padding:24px 4vw;color:var(--doux);max-width:60ch}
+#plus{display:block;margin:24px auto;min-height:44px;padding:0 20px;border-radius:8px;border:1px solid var(--trait);background:none}
+dialog{width:min(720px,94vw);max-height:92vh;border:1px solid var(--trait);border-radius:12px;background:var(--carte);color:inherit;padding:24px}
+dialog::backdrop{background:rgba(4,10,11,.8)}
+.fiche{display:flex;gap:24px}.fiche .aff{flex:0 0 190px;align-self:flex-start}
+.fiche h2{margin:0;font-size:26px;line-height:1.2}.fiche p{margin:10px 0}
+.act{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.act a,.act button{display:inline-flex;align-items:center;min-height:46px;padding:0 16px;border-radius:8px;border:1px solid var(--trait);background:none;color:inherit;text-decoration:none}
+.act a{background:var(--or);border-color:var(--or);color:#231a05;font-weight:600}
+.serv label{display:flex;align-items:center;gap:12px;min-height:44px}
+.serv input{width:20px;height:20px;accent-color:var(--or)}
+.serv div{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+footer{padding:24px 4vw;color:var(--doux);font-size:13px;border-top:1px solid var(--trait)}footer a{color:inherit}
+@media(max-width:560px){.titre{flex-basis:124px}.grille{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}.fiche{flex-direction:column}.fiche .aff{flex:none;width:130px}}
+</style>
+</head>
+<body>
+<header><h1>Ciné<b>Hub</b></h1><input id="q" type="search" placeholder="Rechercher un film ou une série" aria-label="Rechercher un film ou une série"></header>
+<nav id="nav" aria-label="Filtres"></nav>
+<main id="main"><p class="vide">Chargement du catalogue…</p></main>
+<footer><span id="maj"></span> Disponibilités : <a href="https://www.movieofthenight.com/about/api">Streaming Availability API</a> et <a href="https://www.justwatch.com/fr">JustWatch</a>. Affiches : <a href="https://www.themoviedb.org">TMDB</a>. Ce produit utilise l'API TMDB sans être approuvé ni certifié par TMDB.</footer>
+<dialog id="dlg" aria-label="Détails"></dialog>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), PAGE=60;
+const lire=(c,d)=>{try{return JSON.parse(localStorage.getItem(c))??d}catch{return d}};
+const ecrire=(c,v)=>{try{localStorage.setItem(c,JSON.stringify(v))}catch{}};
+const norm=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+let T={},P={},tous=[],masques=lire("masques",[]),liste=lire("liste",[]),filtre="Accueil",n=PAGE,retour=null;
+
+function el(tag,props={},...enfants){const e=Object.assign(document.createElement(tag),props);e.append(...enfants);return e}
+const offres=t=>t.o.filter(o=>!masques.includes(o.s));
+const actifs=()=>tous.filter(s=>!masques.includes(s));
+
+function affiche(t){
+  let h=0;for(const c of t.t)h=(h*31+c.charCodeAt(0))%360;
+  const d=el("span",{className:"aff"});
+  d.style.background=`hsl(${h} 32% 27%)`;
+  d.append(t.t);
+  if(t.p){const i=el("img",{src:"https://image.tmdb.org/t/p/w342"+t.p,alt:"",loading:"lazy"});i.onerror=()=>i.remove();d.append(i)}
+  return d;
+}
+function carte(c){
+  const t=T[c],b=el("button",{className:"titre",type:"button"},affiche(t),el("span",{className:"nom"},t.t),
+    el("span",{className:"sous"},offres(t).map(o=>o.s).join(", ")));
+  b.onclick=()=>fiche(c);return b;
+}
+function fiche(c){
+  const t=T[c],act=el("div",{className:"act"});
+  offres(t).forEach(o=>act.append(el("a",{href:o.u,target:"_blank",rel:"noopener"},(o.r?"Chercher sur ":"Regarder sur ")+o.s+(o.g?" (gratuit)":""))));
+  const l=el("button",{type:"button"}),maj=()=>l.textContent=liste.includes(c)?"Retirer de ma liste":"Ajouter à ma liste";
+  l.onclick=()=>{liste=liste.includes(c)?liste.filter(x=>x!==c):[c,...liste];ecrire("liste",liste);maj()};maj();
+  act.append(l,fermer());
+  const infos=[t.k==="film"?"Film":"Série",t.a,t.n?`${t.n} / 100`:null,...(t.g||[])].filter(Boolean).join(" · ");
+  ouvrir(el("div",{className:"fiche"},affiche(t),el("div",{},el("h2",{},t.t),el("p",{className:"sous",style:"white-space:normal"},infos),el("p",{},t.d||"Pas de résumé disponible."),act)));
+}
+function fermer(){const b=el("button",{type:"button"},"Fermer");b.onclick=()=>$("dlg").close();return b}
+function ouvrir(contenu){retour=document.activeElement;$("dlg").replaceChildren(contenu);$("dlg").showModal()}
+$("dlg").onclose=()=>{if(filtre==="Ma liste")page();if(retour?.isConnected)retour.focus()};
+$("dlg").onclick=e=>{if(e.target===$("dlg"))$("dlg").close()};
+
+function reglages(){
+  const g=el("div");
+  tous.forEach(s=>{const i=el("input",{type:"checkbox",checked:!masques.includes(s)});
+    i.onchange=()=>{masques=i.checked?masques.filter(x=>x!==s):[...masques,s];ecrire("masques",masques);if(masques.includes(filtre))filtre="Accueil";menu();page()};
+    g.append(el("label",{},i,s))});
+  ouvrir(el("div",{className:"serv"},el("h2",{style:"margin:0 0 12px"},"Mes services"),g,el("div",{className:"act",style:"display:flex"},fermer())));
+}
+function menu(){
+  $("nav").replaceChildren(...["Accueil","Films","Séries","Gratuit","Ma liste",...actifs()].map(f=>{
+    const b=el("button",{type:"button"},f);b.setAttribute("aria-pressed",f===filtre);
+    b.onclick=()=>{filtre=f;n=PAGE;$("q").value="";[...$("nav").children].forEach(x=>x.setAttribute("aria-pressed",x===b));page()};return b}));
+  const r=el("button",{type:"button"},"Choisir mes services");r.onclick=reglages;$("nav").append(r);
+}
+function page(){
+  const m=$("main"),q=norm($("q").value.trim());m.replaceChildren();
+  const visibles=Object.keys(T).filter(c=>offres(T[c]).length);
+  if(!q&&filtre==="Accueil"){
+    actifs().forEach(s=>{const l=(P[s]||[]).filter(c=>T[c]&&offres(T[c]).length);
+      if(l.length)m.append(el("section",{},el("h2",{},s),el("div",{className:"rang"},...l.map(carte))))});
+    if(!m.children.length)m.append(el("p",{className:"vide"},"Aucun titre. Active au moins un service dans « Choisir mes services »."));
+    return;
+  }
+  let l;
+  if(q)l=visibles.filter(c=>norm(T[c].t).includes(q)).sort((a,b)=>norm(T[b].t).startsWith(q)-norm(T[a].t).startsWith(q));
+  else if(filtre==="Films")l=visibles.filter(c=>T[c].k==="film");
+  else if(filtre==="Séries")l=visibles.filter(c=>T[c].k==="série");
+  else if(filtre==="Gratuit")l=visibles.filter(c=>offres(T[c]).some(o=>o.g));
+  else if(filtre==="Ma liste")l=liste.filter(c=>T[c]);
+  else l=visibles.filter(c=>T[c].o.some(o=>o.s===filtre));
+  m.append(el("h2",{},q?`${l.length} résultat${l.length>1?"s":""}`:filtre));
+  if(l.length)m.append(el("div",{className:"grille"},...l.slice(0,n).map(carte)));
+  else{
+    const p=el("p",{className:"vide"},q?"Ce titre n'est pas encore dans le catalogue, qui s'enrichit chaque jour. ":filtre==="Ma liste"?"Ta liste est vide. Ouvre un titre puis choisis « Ajouter à ma liste ».":"Aucun titre pour le moment.");
+    if(q)p.append(el("a",{href:"https://www.justwatch.com/fr/recherche?q="+encodeURIComponent($("q").value.trim()),target:"_blank",rel:"noopener",style:"color:var(--or)"},"Le chercher sur JustWatch"));
+    m.append(p);
+  }
+  if(l.length>n){const b=el("button",{id:"plus",type:"button"},"Afficher plus");b.onclick=()=>{const d=n;n+=PAGE;page();document.querySelectorAll(".titre")[d]?.focus()};m.append(b)}
+}
+$("q").oninput=()=>{n=PAGE;page()};
+
+// Flèches du clavier et de la télécommande : va vers l'élément visible le plus proche
+addEventListener("keydown",e=>{
+  const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+  if(!d)return;
+  const a=document.activeElement;
+  if(a.id==="q"&&d[0])return;
+  const zone=$("dlg").open?$("dlg"):document,r=a.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+  let mieux=null,score=Infinity;
+  zone.querySelectorAll("button,a,input").forEach(c=>{
+    if(c===a)return;const s=c.getBoundingClientRect();if(!s.width)return;
+    const dx=s.left+s.width/2-x,dy=s.top+s.height/2-y,av=dx*d[0]+dy*d[1],co=Math.abs(dx*d[1])+Math.abs(dy*d[0]);
+    if(av<=4||(d[0]&&co>r.height/2))return;
+    const v=av+co*(d[0]?3:.4);if(v<score){score=v;mieux=c}});
+  if(mieux){e.preventDefault();mieux.focus({preventScroll:true});mieux.scrollIntoView({block:"nearest",inline:"nearest"})}
+});
+
+fetch("catalogue.json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+  T=j.titres;P=j.populaires;tous=Object.keys(P);
+  $("maj").textContent="Catalogue du "+new Date(j.maj+"T12:00").toLocaleDateString("fr-FR")+".";
+  menu();page();
+}).catch(()=>$("main").replaceChildren(el("p",{className:"vide"},"Le catalogue n'a pas pu être chargé. Recharge la page dans un instant.")));
+</script>
+</body>
+</html>

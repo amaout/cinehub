@@ -63,6 +63,19 @@ jobs:
           profile: ${{ matrix.profil }}
           disable-animations: true
           script: bash android/essai.sh ${{ matrix.appareil }}
+      - name: Aperçu des captures dans le journal
+        if: always()
+        run: |
+          python3 -m pip install -q pillow
+          python3 - <<'PY'
+          import base64, glob, io
+          from PIL import Image
+          for f in sorted(glob.glob("captures/*.png")):
+              i = Image.open(f).convert("RGB"); i.thumbnail((720, 720))
+              b = io.BytesIO(); i.save(b, "JPEG", quality=70)
+              print("IMG", f, base64.b64encode(b.getvalue()).decode())
+          PY
+          cat captures/*.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

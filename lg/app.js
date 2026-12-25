@@ -1,10 +1,18 @@
-/* CinéHub pour TV LG webOS 2 et plus. ES5 uniquement : le moteur de 2015 ne connaît rien de plus récent. */
+/* CinéHub pour TV LG (webOS 2 et plus) et Samsung (Tizen). ES5 uniquement : les moteurs de 2015 ne connaissent rien de plus récent. */
 (function () {
   "use strict";
   var URL_CAT = "https://amaout.github.io/cinehub/catalogue.json";
   var HAUT = 340, LARG = 172, PAR_LIGNE = 7;
   // Identifiants LG connus. Les autres services s'ouvrent depuis l'accueil de la TV.
   var APPLIS = { "Netflix": "netflix", "Prime Video": "amazon", "Disney+": "com.disney.disneyplus-prod", "Apple TV": "com.apple.appletv" };
+  // Samsung : identifiants publics, variables selon la région et l'année, utilisés en secours
+  var SAMSUNG = {
+    "Netflix": ["3201907018807", "11101200001"], "Prime Video": ["3201910019365", "3201512006785"],
+    "Disney+": ["3201901017640", "3202009021709", "3202204027038"], "Apple TV": ["3201807016597"], "HBO Max": ["3202301029760"],
+    "Paramount+": ["3201710014981", "3202110025305"], "Crunchyroll": ["3202302030097"], "Plex": ["3201512006963"], "Pluto TV": ["3201808016802"]
+  };
+  var MOTS = { "Netflix": "netflix", "Prime Video": "prime video", "Disney+": "disney", "Canal+": "canal", "Apple TV": "apple tv", "Shahid": "shahid", "HBO Max": "hbo", "Paramount+": "paramount", "Crunchyroll": "crunchyroll", "ADN": "adn", "Mubi": "mubi", "Rakuten Viki": "viki", "france.tv": "france.tv", "ARTE": "arte", "TF1+": "tf1", "M6+": "m6", "Pluto TV": "pluto", "Plex": "plex", "Rakuten TV": "rakuten tv" };
+  var TIZEN = !!(window.tizen && window.tizen.application);
   var ACCENTS = { "à": "a", "â": "a", "ä": "a", "á": "a", "ç": "c", "é": "e", "è": "e", "ê": "e", "ë": "e", "î": "i", "ï": "i", "í": "i", "ô": "o", "ö": "o", "ó": "o", "ù": "u", "û": "u", "ü": "u", "ú": "u", "ñ": "n", "œ": "oe" };
 
   function $(id) { return document.getElementById(id); }
@@ -138,7 +146,7 @@
     p = document.createElement("p"); p.className = "s";
     p.appendChild(document.createTextNode([t.k === "film" ? "Film" : "Série", t.a, t.n ? t.n + " / 100" : 0].concat(t.g || []).filter(Boolean).join(" · "))); x.appendChild(p);
     r = document.createElement("p"); r.id = "res"; r.appendChild(document.createTextNode(t.d || "Pas de résumé disponible.")); x.appendChild(r);
-    offres(t).slice(0, 5).forEach(function (o) { bouton((APPLIS[o.s] ? "Regarder sur " : "Disponible sur ") + o.s, "d", act, function () { regarder(o, t); }); });
+    offres(t).slice(0, 5).forEach(function (o) { bouton((TIZEN || APPLIS[o.s] ? "Regarder sur " : "Disponible sur ") + o.s, "d", act, function () { regarder(o, t); }); });
     function nom() { return liste.indexOf(c) < 0 ? "Ajouter à ma liste" : "Retirer de ma liste"; }
     bouton(nom(), "", act, function (b) {
       var i = liste.indexOf(c); if (i < 0) { liste.unshift(c); } else { liste.splice(i, 1); }
@@ -167,7 +175,24 @@
   }
 
   /* ---- Lancement de l'appli du service ---- */
+  function regarderSamsung(o, t) {
+    function echec() { message(o.s + " n'a pas pu s'ouvrir. Lance-le depuis l'accueil de la TV, puis cherche « " + t.t + " »."); }
+    function essayer(ids) {
+      if (!ids.length) { echec(); return; }
+      try { window.tizen.application.launch(ids[0], function () {}, function () { essayer(ids.slice(1)); }); } catch (e) { essayer(ids.slice(1)); }
+    }
+    var connus = SAMSUNG[o.s] || [];
+    // Cherche d'abord l'appli par son nom parmi celles installées, puis essaie les identifiants connus
+    try {
+      window.tizen.application.getAppsInfo(function (apps) {
+        var trouves = [], i;
+        for (i = 0; i < apps.length; i++) { if ((" " + norm(apps[i].name || "").replace("mycanal", "canal")).indexOf(" " + MOTS[o.s]) >= 0) { trouves.push(apps[i].id); } }
+        essayer(trouves.concat(connus));
+      }, function () { essayer(connus); });
+    } catch (e) { essayer(connus); }
+  }
   function regarder(o, t) {
+    if (TIZEN) { regarderSamsung(o, t); return; }
     var id = APPLIS[o.s], Pont = window.WebOSServiceBridge || window.PalmServiceBridge, n, param = { id: id };
     if (!id || !Pont) { message("Ouvre " + o.s + " depuis l'accueil de la TV, puis cherche « " + t.t + " »."); return; }
     n = id === "netflix" && /title\/(\d+)/.exec(o.u);
@@ -224,17 +249,18 @@
       if (filtre !== "Accueil" || $("q").value) { filtre = "Accueil"; $("q").value = ""; menu(); calculer(); }
       l = 0; iMenu = 0; zone = "menu"; dessiner(); return;
     }
+    if (TIZEN) { window.tizen.application.getCurrentApplication().exit(); return; }
     if (window.PalmSystem && window.PalmSystem.platformBack) { window.PalmSystem.platformBack(); } else { window.close(); }
   }
   document.addEventListener("keydown", function (e) {
     var k = e.keyCode, saisie = document.activeElement === $("q");
     if (saisie && (k === 37 || k === 39 || k === 8)) { return; }
-    if (saisie && (k === 13 || k === 38 || k === 40 || k === 461 || k === 27)) {
+    if (saisie && (k === 13 || k === 38 || k === 40 || k === 461 || k === 10009 || k === 65376 || k === 65385 || k === 27)) {
       e.preventDefault(); $("q").blur(); zone = lignes.length && k !== 38 ? "titres" : "menu"; dessiner(); return;
     }
     if (k === 37) { bouger(-1, 0); } else if (k === 39) { bouger(1, 0); }
     else if (k === 38) { bouger(0, -1); } else if (k === 40) { bouger(0, 1); }
-    else if (k === 13) { valider(); } else if (k === 461 || k === 27) { retour(); }
+    else if (k === 13) { valider(); } else if (k === 461 || k === 10009 || k === 27) { retour(); }
     else { return; }
     e.preventDefault();
   }, false);
@@ -249,6 +275,9 @@
     derniere = maintenant; zone = "titres"; l = borne(l + (d > 0 ? 1 : -1), 0, lignes.length - 1); dessiner();
   }
   document.addEventListener("onwheel" in document ? "wheel" : "mousewheel", molette, false);
+
+  // La page est dessinée en 1280 x 720 : on l'agrandit sur les écrans en 1920 x 1080
+  if (window.innerWidth > 1280) { document.body.style.zoom = window.innerWidth / 1280; }
 
   /* ---- Données : copie embarquée tout de suite, puis catalogue du jour ---- */
   function charger(j) {

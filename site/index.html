@@ -23,7 +23,7 @@ main{padding-bottom:48px}
 h2{font-size:20px;margin:20px 4vw 4px}
 .rang{display:flex;gap:14px;overflow-x:auto;padding:8px 4vw 12px;scrollbar-width:thin;scrollbar-color:var(--trait) transparent}
 .grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:20px 14px;padding:8px 4vw}
-.titre{flex:0 0 150px;min-width:0;padding:0;border:0;background:none;text-align:left}
+.titre{scroll-margin:56px 24px 24px;flex:0 0 150px;min-width:0;padding:0;border:0;background:none;text-align:left}
 .aff{position:relative;display:flex;align-items:flex-end;aspect-ratio:2/3;border-radius:8px;overflow:hidden;padding:12px;font-size:19px;line-height:1.15;font-weight:700;overflow-wrap:anywhere}
 .aff img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .titre:hover .aff{box-shadow:0 0 0 3px var(--or)}
@@ -133,8 +133,10 @@ $("q").oninput=()=>{n=PAGE;page()};
 // Flèches du clavier et de la télécommande : va vers l'élément visible le plus proche
 addEventListener("keydown",e=>{
   const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+  if(e.key==="Enter"&&e.target.type==="checkbox"){e.preventDefault();e.target.click();return}
   if(!d)return;
   const a=document.activeElement;
+  if(a===document.body||a===$("dlg")){e.preventDefault();($("dlg").open?$("dlg"):$("nav")).querySelector("a,button,input")?.focus();return}
   if(a.id==="q"&&d[0])return;
   const zone=$("dlg").open?$("dlg"):document,r=a.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
   let mieux=null,score=Infinity;
@@ -146,10 +148,17 @@ addEventListener("keydown",e=>{
   if(mieux){e.preventDefault();mieux.focus({preventScroll:true});mieux.scrollIntoView({block:"nearest",inline:"nearest"})}
 });
 
+// Touche Retour dans l'appli Android : renvoie false quand il n'y a plus rien à fermer
+window.retourAppli=()=>{
+  if($("dlg").open){$("dlg").close();return true}
+  if($("q").value||filtre!=="Accueil"){$("nav").children[0].click();$("nav").children[0].focus();scrollTo(0,0);return true}
+  return false;
+};
+
 fetch("catalogue.json").then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
   T=j.titres;P=j.populaires;tous=Object.keys(P);
   $("maj").textContent="Catalogue du "+new Date(j.maj+"T12:00").toLocaleDateString("fr-FR")+".";
-  menu();page();
+  menu();page();if(!matchMedia("(pointer:coarse)").matches&&/Android/.test(navigator.userAgent))$("nav").children[0].focus();
 }).catch(()=>$("main").replaceChildren(el("p",{className:"vide"},"Le catalogue n'a pas pu être chargé. Recharge la page dans un instant.")));
 </script>
 </body>

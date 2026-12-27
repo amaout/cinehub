@@ -3,7 +3,7 @@
   "use strict";
   var URL_CAT = "https://amaout.github.io/cinehub/catalogue.json";
   var HAUT = 340, LARG = 172, PAR_LIGNE = 7;
-  var VERSION = "1.2.0";
+  var VERSION = "1.3.0";
   // Identifiants LG connus, variables selon l'année. S'y ajoutent les applis que la TV accepte de lister.
   var APPLIS = { "Netflix": ["netflix"], "Prime Video": ["amazon", "amazon.global"], "Disney+": ["com.disney.disneyplus-prod"], "Apple TV": ["com.apple.appletv"], "Plex": ["cdp-30"] };
   var ANCIENNE = !/Chrome\//.test(navigator.userAgent); // webOS 1 et 2
@@ -137,7 +137,7 @@
     b.onclick = function () { iB = i; action(b); dessiner(); };
     boutons.push(b); parent.appendChild(b); return b;
   }
-  function ouvrirBoite() { boutons = []; iB = 0; surLigne = zone; zone = "boite"; $("boite").innerHTML = ""; $("voile").style.display = "block"; }
+  function ouvrirBoite() { boutons = []; iB = 0; if (zone !== "boite") { surLigne = zone; } zone = "boite"; $("boite").innerHTML = ""; $("voile").style.display = "block"; }
   function fermerBoite() {
     $("voile").style.display = "none"; zone = surLigne;
     if (filtre === "Ma liste" && zone === "titres") { calculer(); }
@@ -150,12 +150,9 @@
     p = document.createElement("p"); p.className = "s";
     p.appendChild(document.createTextNode([t.k === "film" ? "Film" : "Série", t.a, t.n ? t.n + " / 100" : 0].concat(t.g || []).filter(Boolean).join(" · "))); x.appendChild(p);
     r = document.createElement("p"); r.id = "res"; r.appendChild(document.createTextNode(t.d || "Pas de résumé disponible.")); x.appendChild(r);
-    // Au plus 5 boutons de service ; ceux qui s'ouvrent sur la TV d'abord
-    var restants = 5, o5 = offres(t).filter(surTV).concat(offres(t).filter(function (o) { return !surTV(o); }));
-    o5.slice(0, 5).forEach(function (o) {
-      if (restants-- <= 0) { return; }
-      bouton(libelle(o), "d", act, function () { regarder(o, t); }).offre = o;
-      if (o.g && !surTV(o) && restants-- > 0) { bouton("Navigateur TV", "", act, function () { naviguer(o); }).offre = o; }
+    // Au plus 4 services ; ceux qui s'ouvrent directement sur la TV d'abord
+    offres(t).filter(surTV).concat(offres(t).filter(function (o) { return !surTV(o); })).slice(0, 4).forEach(function (o) {
+      bouton(libelle(o), "d", act, function () { if (surTV(o)) { regarder(o, t, c); } else { parTelephone(o, c); } }).offre = o;
     });
     function nom() { return liste.indexOf(c) < 0 ? "Ajouter à ma liste" : "Retirer de ma liste"; }
     bouton(nom(), "", act, function (b) {
@@ -172,23 +169,26 @@
     }).map(function (a) { return a.id; });
   }
   function surTV(o) { return TIZEN || (installees ? trouver(o.s).length > 0 : !!APPLIS[o.s]); }
-  function libelle(o) { return (surTV(o) ? "Regarder sur " : "Installer ") + o.s; }
+  function libelle(o) { return surTV(o) ? "Regarder sur " + o.s : o.s + " avec mon téléphone"; }
 
+  function codeQR(texte, taille) {
+    var q = window.qrcode(0, "L"), c = document.createElement("canvas"), g = c.getContext("2d"), n, m, p, i, j;
+    q.addData(texte); q.make(); n = q.getModuleCount(); m = Math.floor(taille / (n + 8)); p = Math.floor((taille - n * m) / 2);
+    c.width = c.height = taille;
+    g.fillStyle = "#fff"; g.fillRect(0, 0, taille, taille); g.fillStyle = "#000";
+    for (i = 0; i < n; i++) { for (j = 0; j < n; j++) { if (q.isDark(i, j)) { g.fillRect(p + j * m, p + i * m, m, m); } } }
+    return c;
+  }
   /* QR code du service sélectionné : le téléphone ouvre le titre dans l'appli du service */
   function dessinerQR() {
-    var o = boutons[iB] && boutons[iB].offre, z = $("qr"), q, n, m, c, g, i, j, p;
+    var o = boutons[iB] && boutons[iB].offre, z = $("qr"), n, c, p;
     if (!z || !o || z.lien === o.u) { return; }
     z.lien = o.u; z.innerHTML = "";
-    q = window.qrcode(0, "L"); q.addData(o.u); q.make();
-    n = q.getModuleCount(); m = Math.floor(190 / (n + 8));
-    c = document.createElement("canvas"); c.width = c.height = 190; g = c.getContext("2d");
-    g.fillStyle = "#fff"; g.fillRect(0, 0, 190, 190); g.fillStyle = "#000";
-    p = Math.floor((190 - n * m) / 2);
-    for (i = 0; i < n; i++) { for (j = 0; j < n; j++) { if (q.isDark(i, j)) { g.fillRect(p + j * m, p + i * m, m, m); } } }
+    c = codeQR(o.u, 200);
     z.appendChild(c);
     p = document.createElement("p"); n = document.createElement("b");
-    n.appendChild(document.createTextNode(o.s + " sur ton téléphone")); p.appendChild(n);
-    p.appendChild(document.createTextNode(o.r ? "Scanne ce code pour chercher ce titre sur " + o.s + "." : "Scanne ce code pour ouvrir ce titre sur " + o.s + "."));
+    n.appendChild(document.createTextNode(o.s)); p.appendChild(n);
+    p.appendChild(document.createTextNode("Scanne pour l'ouvrir sur ton téléphone"));
     z.appendChild(p);
   }
   function services() {
@@ -231,20 +231,47 @@
       }, function () { essayer(connus); });
     } catch (e) { essayer(connus); }
   }
-  function regarder(o, t) {
+  function regarder(o, t, c) {
     if (TIZEN) { regarderSamsung(o, t); return; }
     var ids = trouver(o.s), n = /title\/(\d+)/.exec(o.u);
     (APPLIS[o.s] || []).forEach(function (i) { if (ids.indexOf(i) < 0) { ids.push(i); } });
     function suivante() {
       var id = ids.shift(), param = { id: id };
       if (!id) {
-        magasin(o);
+        parTelephone(o, c);
+        message(o.s + " n'est pas sur cette TV. Utilise ton téléphone, ou essaie de l'installer.");
         return;
       }
       if (id === "netflix" && n) { param.params = { contentTarget: "m=" + encodeURIComponent("http://api.netflix.com/catalog/titles/movies/" + n[1]) + "&source_type=4" }; }
       appelTV("launch", param, function () {}, suivante);
     }
     suivante();
+  }
+  /* L'appli manque sur la TV : le téléphone ouvre le titre, puis son écran s'affiche sur la TV (Miracast) */
+  function parTelephone(o, c) {
+    var b = $("boite"), n, act = el("abs"), etapes = ["Scanne ce code : " + o.s + " s'ouvre sur ton téléphone.",
+      "Ici, choisis « Afficher mon téléphone sur la TV ».",
+      "Sur le téléphone, ouvre Smart View (ou Partage d'écran) et choisis cette TV.",
+      "Accepte la demande sur la TV si elle apparaît, puis lance la lecture."];
+    ouvrirBoite();
+    n = document.createElement("h2"); n.style.cssText = "margin:0;font-size:30px";
+    n.appendChild(document.createTextNode(o.s + " sur la TV avec ton téléphone")); b.appendChild(n);
+    n = codeQR(o.u, 280); n.className = "abs"; n.style.cssText = "left:32px;top:96px;border-radius:8px"; b.appendChild(n);
+    n = document.createElement("ol"); n.className = "abs"; n.style.cssText = "left:344px;top:88px;width:600px;margin:0;padding-left:32px;font-size:24px;line-height:1.35";
+    etapes.forEach(function (e) { var x = document.createElement("li"); x.style.marginBottom = "12px"; x.appendChild(document.createTextNode(e)); n.appendChild(x); });
+    b.appendChild(n);
+    if (!o.g) {
+      n = el("abs s", "Image noire avec du son ? " + o.s + " bloque la recopie d'écran. Il faut alors son appli sur la TV ou sur un boîtier.");
+      n.style.cssText = "left:32px;width:930px;top:404px;font-size:20px;white-space:normal"; b.appendChild(n);
+    }
+    act.style.cssText = "left:32px;width:940px;top:476px"; b.appendChild(act);
+    bouton("Afficher mon téléphone sur la TV", "d", act, function () {
+      appelTV("launch", { id: "com.webos.app.miracast" }, function () {}, function () { message("Ouvre « Screen Share » depuis l'accueil de la TV, puis connecte ton téléphone."); });
+    });
+    if (o.g) { bouton("Navigateur TV", "", act, function () { naviguer(o); }); }
+    bouton("Installer " + o.s, "", act, function () { magasin(o); });
+    bouton("Retour", "", act, function () { fiche(c); });
+    dessiner();
   }
   /* Aucune appli ne peut en installer une autre : on ouvre le magasin LG, l'installation s'y valide */
   function magasin(o) {

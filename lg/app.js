@@ -123,7 +123,7 @@
     if (zone === "q") { $("q").className += " f"; }
     if (zone === "menu" && m.children[iMenu]) { m.children[iMenu].className += " f"; }
     if (zone === "titres" && cartes[l + ":" + cols[l]]) { cartes[l + ":" + cols[l]].firstChild.className += " f"; }
-    if (zone === "boite" && boutons[iB]) { boutons[iB].className += " f"; }
+    if (zone === "boite" && boutons[iB]) { boutons[iB].className += " f"; dessinerQR(); }
     if (m.children[iMenu]) { deplacer(m, -borne(m.children[iMenu].offsetLeft - 500, 0, Math.max(0, m.offsetWidth - 1184)), 0); }
   }
 
@@ -146,14 +146,32 @@
     p = document.createElement("p"); p.className = "s";
     p.appendChild(document.createTextNode([t.k === "film" ? "Film" : "Série", t.a, t.n ? t.n + " / 100" : 0].concat(t.g || []).filter(Boolean).join(" · "))); x.appendChild(p);
     r = document.createElement("p"); r.id = "res"; r.appendChild(document.createTextNode(t.d || "Pas de résumé disponible.")); x.appendChild(r);
-    offres(t).slice(0, 5).forEach(function (o) { bouton((TIZEN || APPLIS[o.s] ? "Regarder sur " : "Disponible sur ") + o.s, "d", act, function () { regarder(o, t); }); });
+    offres(t).slice(0, 5).forEach(function (o) { bouton((TIZEN || APPLIS[o.s] ? "Regarder sur " : "Disponible sur ") + o.s, "d", act, function () { regarder(o, t); }).offre = o; });
     function nom() { return liste.indexOf(c) < 0 ? "Ajouter à ma liste" : "Retirer de ma liste"; }
     bouton(nom(), "", act, function (b) {
       var i = liste.indexOf(c); if (i < 0) { liste.unshift(c); } else { liste.splice(i, 1); }
       ecrire("liste", liste); b.firstChild.nodeValue = nom();
     });
     bouton("Fermer", "", act, fermerBoite);
-    x.appendChild(act); $("boite").appendChild(affiche(t)); $("boite").appendChild(x); dessiner();
+    x.appendChild(act); $("boite").appendChild(affiche(t)); $("boite").appendChild(x);
+    r = el(""); r.id = "qr"; $("boite").appendChild(r); dessiner();
+  }
+  /* QR code du service sélectionné : le téléphone ouvre le titre dans l'appli du service */
+  function dessinerQR() {
+    var o = boutons[iB] && boutons[iB].offre, z = $("qr"), q, n, m, c, g, i, j, p;
+    if (!z || !o || z.lien === o.u) { return; }
+    z.lien = o.u; z.innerHTML = "";
+    q = window.qrcode(0, "L"); q.addData(o.u); q.make();
+    n = q.getModuleCount(); m = Math.floor(190 / (n + 8));
+    c = document.createElement("canvas"); c.width = c.height = 190; g = c.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, 190, 190); g.fillStyle = "#000";
+    p = Math.floor((190 - n * m) / 2);
+    for (i = 0; i < n; i++) { for (j = 0; j < n; j++) { if (q.isDark(i, j)) { g.fillRect(p + j * m, p + i * m, m, m); } } }
+    z.appendChild(c);
+    p = document.createElement("p"); n = document.createElement("b");
+    n.appendChild(document.createTextNode(o.s + " sur ton téléphone")); p.appendChild(n);
+    p.appendChild(document.createTextNode(o.r ? "Scanne ce code pour chercher ce titre sur " + o.s + "." : "Scanne ce code pour ouvrir ce titre sur " + o.s + "."));
+    z.appendChild(p);
   }
   function services() {
     ouvrirBoite();
@@ -194,7 +212,7 @@
   function regarder(o, t) {
     if (TIZEN) { regarderSamsung(o, t); return; }
     var id = APPLIS[o.s], Pont = window.WebOSServiceBridge || window.PalmServiceBridge, n, param = { id: id };
-    if (!id || !Pont) { message("Ouvre " + o.s + " depuis l'accueil de la TV, puis cherche « " + t.t + " »."); return; }
+    if (!id || !Pont) { message("Scanne le QR code avec ton téléphone, ou ouvre " + o.s + " depuis l'accueil de la TV."); return; }
     n = id === "netflix" && /title\/(\d+)/.exec(o.u);
     if (n) { param.params = { contentTarget: "m=" + encodeURIComponent("http://api.netflix.com/catalog/titles/movies/" + n[1]) + "&source_type=4" }; }
     function appeler(prefixe, suite) {
@@ -207,7 +225,7 @@
       pont.call(prefixe + "://com.webos.applicationManager/launch", JSON.stringify(param));
     }
     appeler("luna", function () {
-      appeler("palm", function () { message(o.s + " n'a pas pu s'ouvrir : l'appli n'est pas installée ou n'existe pas pour cette TV."); });
+      appeler("palm", function () { message(o.s + " n'a pas pu s'ouvrir : l'appli n'est pas installée ou n'existe pas pour cette TV. Scanne le QR code avec ton téléphone."); });
     });
   }
 

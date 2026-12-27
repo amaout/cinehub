@@ -25,14 +25,16 @@ html,body{margin:0;width:1280px;height:720px;overflow:hidden;background:#0e1a1c;
 .f{outline:4px solid #f4b942;outline-offset:4px}
 #q.f{border-color:#f4b942;outline-offset:0}
 #voile{left:0;top:0;width:1280px;height:720px;background:rgba(4,10,11,.85);display:none}
-#boite{left:140px;top:90px;width:1000px;height:540px;padding:32px;background:#182a2d;border:2px solid #2c4347;border-radius:12px;overflow:hidden}
+#boite{left:140px;top:36px;width:1000px;height:640px;padding:32px;background:#182a2d;border:2px solid #2c4347;border-radius:12px;overflow:hidden}
 #boite .a{position:absolute;left:32px;top:32px;width:280px;height:420px;font-size:28px}
 #txt{position:absolute;left:344px;top:26px;width:620px}
 #txt h2{margin:0;font-size:32px}#txt p{margin:12px 0;line-height:1.4}
-#res{max-height:168px;overflow:hidden}
+#res{max-height:112px;overflow:hidden}
+#qr{position:absolute;left:344px;bottom:28px;width:620px;height:190px}#qr canvas{position:absolute;left:0;top:0;border-radius:8px}
+#qr p{position:absolute;left:214px;top:0;width:400px;margin:0;line-height:1.4;font-size:20px}#qr b{display:block;font-size:24px;margin-bottom:8px}
 #boite .b{margin:0 12px 14px 0}
 .d{background:#f4b942;border-color:#f4b942;color:#231a05;font-weight:bold}
-#msg{left:240px;top:640px;width:800px;padding:14px 20px;background:#f1efe6;color:#0e1a1c;border-radius:8px;text-align:center;display:none}
+#msg{left:240px;top:650px;width:800px;padding:14px 20px;background:#f1efe6;color:#0e1a1c;border-radius:8px;text-align:center;display:none}
 .vide{left:48px;top:24px;color:#a5b8b8;font-size:22px}
 </style>
 </head>
@@ -44,6 +46,7 @@ html,body{margin:0;width:1280px;height:720px;overflow:hidden;background:#0e1a1c;
 <div id="voile" class="abs"><div id="boite" class="abs"></div></div>
 <div id="msg" class="abs"></div>
 <script src="catalogue.js"></script>
+<script src="qrcode.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -3,8 +3,11 @@
   "use strict";
   var URL_CAT = "https://amaout.github.io/cinehub/catalogue.json";
   var HAUT = 340, LARG = 172, PAR_LIGNE = 7;
-  // Identifiants LG connus. Les autres services s'ouvrent depuis l'accueil de la TV.
-  var APPLIS = { "Netflix": "netflix", "Prime Video": "amazon", "Disney+": "com.disney.disneyplus-prod", "Apple TV": "com.apple.appletv" };
+  var VERSION = "1.2.0";
+  // Identifiants LG connus, variables selon l'année. S'y ajoutent les applis que la TV accepte de lister.
+  var APPLIS = { "Netflix": ["netflix"], "Prime Video": ["amazon", "amazon.global"], "Disney+": ["com.disney.disneyplus-prod"], "Apple TV": ["com.apple.appletv"], "Plex": ["cdp-30"] };
+  var ANCIENNE = !/Chrome\//.test(navigator.userAgent); // webOS 1 et 2
+  var installees = null; // null tant que la TV n'a pas donné sa liste
   // Samsung : identifiants publics, variables selon la région et l'année, utilisés en secours
   var SAMSUNG = {
     "Netflix": ["3201907018807", "11101200001"], "Prime Video": ["3201910019365", "3201512006785"],
@@ -49,7 +52,7 @@
 
   /* ---- Menu ---- */
   function entrees() {
-    return ["Accueil", "Films", "Séries", "Gratuit", "Ma liste"].concat(tous.filter(function (s) { return masques.indexOf(s) < 0; }), ["Choisir mes services"]);
+    return ["Accueil", "Films", "Séries", "Gratuit", "Ma liste"].concat(installees ? ["Sur cette TV"] : [], tous.filter(function (s) { return masques.indexOf(s) < 0; }), ["Choisir mes services"]);
   }
   function menu() {
     var m = $("menu"); m.innerHTML = "";
@@ -78,6 +81,7 @@
         if (filtre === "Séries") { return t.k !== "film"; }
         if (filtre === "Gratuit") { return offres(t).some(function (o) { return o.g; }); }
         if (filtre === "Ma liste") { return true; }
+        if (filtre === "Sur cette TV") { return offres(t).some(surTV); }
         return t.o.some(function (o) { return o.s === filtre; });
       });
       for (i = 0; i < cles.length; i += PAR_LIGNE) {
@@ -146,7 +150,13 @@
     p = document.createElement("p"); p.className = "s";
     p.appendChild(document.createTextNode([t.k === "film" ? "Film" : "Série", t.a, t.n ? t.n + " / 100" : 0].concat(t.g || []).filter(Boolean).join(" · "))); x.appendChild(p);
     r = document.createElement("p"); r.id = "res"; r.appendChild(document.createTextNode(t.d || "Pas de résumé disponible.")); x.appendChild(r);
-    offres(t).slice(0, 5).forEach(function (o) { bouton((TIZEN || APPLIS[o.s] ? "Regarder sur " : "Disponible sur ") + o.s, "d", act, function () { regarder(o, t); }).offre = o; });
+    // Au plus 5 boutons de service ; ceux qui s'ouvrent sur la TV d'abord
+    var restants = 5, o5 = offres(t).filter(surTV).concat(offres(t).filter(function (o) { return !surTV(o); }));
+    o5.slice(0, 5).forEach(function (o) {
+      if (restants-- <= 0) { return; }
+      bouton(libelle(o), "d", act, function () { regarder(o, t); }).offre = o;
+      if (o.g && !surTV(o) && restants-- > 0) { bouton("Navigateur TV", "", act, function () { naviguer(o); }).offre = o; }
+    });
     function nom() { return liste.indexOf(c) < 0 ? "Ajouter à ma liste" : "Retirer de ma liste"; }
     bouton(nom(), "", act, function (b) {
       var i = liste.indexOf(c); if (i < 0) { liste.unshift(c); } else { liste.splice(i, 1); }
@@ -156,6 +166,14 @@
     x.appendChild(act); $("boite").appendChild(affiche(t)); $("boite").appendChild(x);
     r = el(""); r.id = "qr"; $("boite").appendChild(r); dessiner();
   }
+  function trouver(s) { // applis installées dont le nom correspond au service
+    return (installees || []).filter(function (a) {
+      return (" " + norm(a.title || "").replace("mycanal", "canal")).indexOf(" " + MOTS[s]) >= 0;
+    }).map(function (a) { return a.id; });
+  }
+  function surTV(o) { return TIZEN || (installees ? trouver(o.s).length > 0 : !!APPLIS[o.s]); }
+  function libelle(o) { return (surTV(o) ? "Regarder sur " : "Installer ") + o.s; }
+
   /* QR code du service sélectionné : le téléphone ouvre le titre dans l'appli du service */
   function dessinerQR() {
     var o = boutons[iB] && boutons[iB].offre, z = $("qr"), q, n, m, c, g, i, j, p;
@@ -182,6 +200,10 @@
         ecrire("masques", masques); b.className = "b" + (i < 0 ? "" : " on");
       });
     });
+    var v = document.createElement("p"), noms = tous.filter(function (s) { return trouver(s).length; });
+    v.className = "abs s"; v.style.cssText = "left:32px;right:32px;bottom:16px;white-space:normal";
+    v.appendChild(document.createTextNode("CinéHub " + VERSION + (TIZEN ? "" : installees ? " · Services installés sur cette TV : " + (noms.join(", ") || "aucun") : " · La TV ne donne pas la liste de ses applis")));
+    $("boite").appendChild(v);
     bouton("Fermer", "", $("boite"), function () {
       fermerBoite(); filtre = "Accueil"; zone = "menu"; iMenu = 0; menu(); calculer();
     });
@@ -211,22 +233,57 @@
   }
   function regarder(o, t) {
     if (TIZEN) { regarderSamsung(o, t); return; }
-    var id = APPLIS[o.s], Pont = window.WebOSServiceBridge || window.PalmServiceBridge, n, param = { id: id };
-    if (!id || !Pont) { message("Scanne le QR code avec ton téléphone, ou ouvre " + o.s + " depuis l'accueil de la TV."); return; }
-    n = id === "netflix" && /title\/(\d+)/.exec(o.u);
-    if (n) { param.params = { contentTarget: "m=" + encodeURIComponent("http://api.netflix.com/catalog/titles/movies/" + n[1]) + "&source_type=4" }; }
-    function appeler(prefixe, suite) {
-      var pont = new Pont();
-      regarder.pont = pont; // évite que le pont soit supprimé avant la réponse
-      pont.onservicecallback = function (rep) {
-        var r; try { r = JSON.parse(rep); } catch (e) { r = {}; }
-        if (r.returnValue === false || r.errorCode) { suite(); }
-      };
-      pont.call(prefixe + "://com.webos.applicationManager/launch", JSON.stringify(param));
+    var ids = trouver(o.s), n = /title\/(\d+)/.exec(o.u);
+    (APPLIS[o.s] || []).forEach(function (i) { if (ids.indexOf(i) < 0) { ids.push(i); } });
+    function suivante() {
+      var id = ids.shift(), param = { id: id };
+      if (!id) {
+        magasin(o);
+        return;
+      }
+      if (id === "netflix" && n) { param.params = { contentTarget: "m=" + encodeURIComponent("http://api.netflix.com/catalog/titles/movies/" + n[1]) + "&source_type=4" }; }
+      appelTV("launch", param, function () {}, suivante);
     }
-    appeler("luna", function () {
-      appeler("palm", function () { message(o.s + " n'a pas pu s'ouvrir : l'appli n'est pas installée ou n'existe pas pour cette TV. Scanne le QR code avec ton téléphone."); });
-    });
+    suivante();
+  }
+  /* Aucune appli ne peut en installer une autre : on ouvre le magasin LG, l'installation s'y valide */
+  function magasin(o) {
+    var id = (APPLIS[o.s] || [])[0], param = { id: "com.webos.app.discovery" };
+    if (ANCIENNE && o.s === "Disney+") { message("Disney+ demande une TV webOS 3 ou plus. Scanne le QR code avec ton téléphone."); return; }
+    if (id) { param.params = { query: "category/GAME_APPS/" + id }; }
+    message("Ouverture du LG Content Store : cherche « " + o.s + " », installe l'appli, puis reviens dans CinéHub.");
+    setTimeout(function () {
+      appelTV("launch", param, function () {}, function () { message("Le LG Content Store n'a pas pu s'ouvrir. Lance-le depuis l'accueil de la TV et cherche « " + o.s + " »."); });
+    }, 3000);
+  }
+  function naviguer(o) {
+    appelTV("launch", { id: "com.webos.app.browser", params: { target: o.u } }, function () {}, function () { message("Le navigateur de la TV n'a pas pu s'ouvrir. Scanne le QR code avec ton téléphone."); });
+  }
+  /* Appel au système LG : « luna » puis « palm », selon l'âge de la TV */
+  var ponts = [];
+  function appelTV(methode, param, ok, echec) {
+    var Pont = window.WebOSServiceBridge || window.PalmServiceBridge;
+    if (!Pont) { echec(); return; }
+    function essai(prefixe, suite) {
+      var pont = new Pont(), fini = false;
+      ponts.push(pont); if (ponts.length > 8) { ponts.shift(); } // sans référence, le pont disparaît avant la réponse
+      pont.onservicecallback = function (rep) {
+        var r; if (fini) { return; } fini = true;
+        try { r = JSON.parse(rep); } catch (e) { r = { returnValue: false }; }
+        if (r.returnValue === false || r.errorCode) { suite(); } else { ok(r); }
+      };
+      pont.call(prefixe + "://com.webos.applicationManager/" + methode, JSON.stringify(param));
+    }
+    essai("luna", function () { essai("palm", echec); });
+  }
+  function detecter() {
+    function recu(r) {
+      var a = r.launchPoints || r.apps;
+      if (!a || !a.length) { return; }
+      installees = a.map(function (x) { return { id: x.id, title: x.title || "" }; });
+      if (zone === "menu") { menu(); dessiner(); }
+    }
+    if (!TIZEN) { appelTV("listLaunchPoints", {}, recu, function () { appelTV("listApps", {}, recu, function () {}); }); }
   }
 
   /* ---- Télécommande ---- */
@@ -313,4 +370,9 @@
     }
   };
   x.send();
+  detecter();
+  // De retour du magasin : l'appli vient peut-être d'être installée
+  ["visibilitychange", "webkitvisibilitychange"].forEach(function (n) {
+    document.addEventListener(n, function () { if (!(document.hidden || document.webkitHidden)) { detecter(); } }, false);
+  });
 }());
